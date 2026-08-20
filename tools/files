@@ -1,0 +1,11 @@
+# The files that are copied verbatim into every consumer. Anything NOT listed
+# here is app-specific and must stay in the app's own repo — the merge rules and
+# the pairing UI are different in every app on purpose.
+kidsync.js
+bridge.js
+firebase-rules.json
+RULES-EXPLAINED.md
+
+# firebase-config.js is deliberately NOT here. It is per-deployment, not shared
+# code, and canonical holds only a placeholder template — copying that over an
+# app's working config would break every app at once.

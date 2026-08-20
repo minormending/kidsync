@@ -1,0 +1,161 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kidsync test page</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 36rem;
+         margin: 0 auto; padding: 2rem 1.25rem 4rem; line-height: 1.5; }
+  h1 { font-size: 1.4rem; margin-bottom: .2em; }
+  .sub { color: #666; margin-top: 0; font-size: .9rem; }
+  fieldset { border: 1px solid #ddd; border-radius: .75rem; padding: 1rem 1.25rem; margin: 1.25rem 0; }
+  legend { font-weight: 600; padding: 0 .4em; }
+  .hint { font-size: .82rem; color: #666; margin: 0 0 .9em; }
+  .stars { font-size: 2rem; letter-spacing: .1em; min-height: 1.2em; }
+  button.big { font: inherit; font-size: 1.05rem; padding: .55em .95em; border-radius: .6rem;
+               border: 2px solid #111; background: #fff; cursor: pointer; }
+  button.danger { border-color: #c21e2b; color: #c21e2b; }
+  label { display: block; margin: .4em 0; }
+  pre { background: #f4f5f7; padding: .9rem; border-radius: .6rem; overflow-x: auto; font-size: .78rem; }
+  .status { font-size: .85rem; color: #666; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #17181a; color: #eee; }
+    .sub, .status, .hint { color: #a8abb0; }
+    fieldset { border-color: #35373b; }
+    pre { background: #24262a; }
+    button.big { background: #24262a; color: #eee; border-color: #eee; }
+    button.danger { border-color: #ff6b74; color: #ff6b74; }
+  }
+</style>
+
+<h1>kidsync test page</h1>
+<p class="sub">Open in a normal window and a private window — they act as two
+separate devices. Pair them, then try each section below.</p>
+
+<div id="pair-slot"></div>
+<p class="status" id="status"></p>
+
+<fieldset>
+  <legend>Progress — merges, never lost</legend>
+  <p class="hint">These use <code>Math.max</code> and set-union, so two devices
+     can never overwrite each other's progress. The trade-off: values here only
+     go <strong>up</strong>. Unticking a level will bounce straight back, and
+     that is correct — a level you unlocked stays unlocked. Use Reset below to
+     clear it.</p>
+  <p class="stars" id="stars">—</p>
+  <button class="big" id="add">Earn a star ⭐</button>
+  <div id="levels" style="margin-top:.8em"></div>
+</fieldset>
+
+<fieldset>
+  <legend>Settings — newest change wins</legend>
+  <p class="hint">These carry a timestamp, and the most recent change wins. That
+     makes them freely toggleable in <em>both</em> directions — turning one off
+     sticks on both devices.</p>
+  <div id="settings"></div>
+</fieldset>
+
+<fieldset>
+  <legend>Reset</legend>
+  <p class="hint">Uses <code>sync.reset()</code>, which bumps a hidden
+     <code>_epoch</code> that overrides the merge everywhere. This is the only
+     way to clear grow-only progress across devices.</p>
+  <button class="big danger" id="reset">Reset everything</button>
+</fieldset>
+
+<fieldset>
+  <legend>Raw synced state</legend>
+  <pre id="raw"></pre>
+</fieldset>
+
+<script type="module">
+import { createSync } from "./kidsync.js";
+import { mountPairButton } from "./pair-ui.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const LEVELS   = ["forest", "cave", "castle", "sky"];
+const SETTINGS = [["sound", "Sound effects"], ["bigText", "Bigger text"]];
+
+const FRESH = {
+  stars: 0,
+  unlocked: ["forest"],
+  settings: { sound: true, bigText: false },
+  settingsAt: 0,
+};
+
+const sync = await createSync({
+  firebaseConfig,
+  game: "kidsync-demo",
+  initialState: FRESH,
+
+  merge: (local, remote) => {
+    // Settings are last-write-wins, decided by their timestamp. This is what
+    // makes turning something OFF actually stick — a max/union merge could
+    // never express that.
+    const keepLocalSettings = (local.settingsAt ?? 0) >= (remote.settingsAt ?? 0);
+
+    return {
+      // Progress: grows only, so nothing a child earned is ever lost.
+      stars:    Math.max(local.stars ?? 0, remote.stars ?? 0),
+      unlocked: [...new Set([...(local.unlocked ?? []), ...(remote.unlocked ?? [])])],
+
+      // Settings: whichever device changed them most recently.
+      settings:   keepLocalSettings ? local.settings : remote.settings,
+      settingsAt: Math.max(local.settingsAt ?? 0, remote.settingsAt ?? 0),
+    };
+  },
+
+  onChange: render,
+  onStatus: (s) => { document.querySelector("#status").textContent = `sync status: ${s}`; },
+});
+
+mountPairButton(sync, document.querySelector("#pair-slot"));
+
+function render(state) {
+  const n = state.stars ?? 0;
+  document.querySelector("#stars").textContent =
+    n > 0 ? "⭐".repeat(Math.min(n, 12)) + (n > 12 ? ` ×${n}` : "") : "—";
+
+  const levelBox = document.querySelector("#levels");
+  levelBox.innerHTML = "";
+  for (const lvl of LEVELS) {
+    const label = document.createElement("label");
+    const cb = Object.assign(document.createElement("input"), {
+      type: "checkbox",
+      checked: (state.unlocked ?? []).includes(lvl),
+    });
+    cb.onchange = () => {
+      const set = new Set(sync.state.unlocked ?? []);
+      cb.checked ? set.add(lvl) : set.delete(lvl);
+      sync.set({ unlocked: [...set] });
+    };
+    label.append(cb, document.createTextNode(" " + lvl));
+    levelBox.append(label);
+  }
+
+  const setBox = document.querySelector("#settings");
+  setBox.innerHTML = "";
+  for (const [key, text] of SETTINGS) {
+    const label = document.createElement("label");
+    const cb = Object.assign(document.createElement("input"), {
+      type: "checkbox",
+      checked: !!(state.settings ?? {})[key],
+    });
+    cb.onchange = () => {
+      // Stamping the change is what lets a later "off" beat an earlier "on".
+      sync.set({
+        settings: { ...(sync.state.settings ?? {}), [key]: cb.checked },
+        settingsAt: Date.now(),
+      });
+    };
+    label.append(cb, document.createTextNode(" " + text));
+    setBox.append(label);
+  }
+
+  document.querySelector("#raw").textContent = JSON.stringify(state, null, 2);
+}
+
+document.querySelector("#add").onclick = () => sync.set({ stars: (sync.state.stars ?? 0) + 1 });
+document.querySelector("#reset").onclick = () => sync.reset(FRESH);
+
+addEventListener("pagehide", () => sync.flush());
+</script>

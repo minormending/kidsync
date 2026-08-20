@@ -1,0 +1,36 @@
+#!/bin/sh
+# Fail if any consumer's vendored copy has drifted from canonical.
+#
+# This is the piece that matters. Vendoring three copies is fine; vendoring
+# three copies and not noticing when one is edited in place is how a fix gets
+# silently lost. Run it before you trust that a fix reached everything.
+
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+cd "$here"
+
+files=$(grep -v '^[[:space:]]*#' tools/files | grep -v '^[[:space:]]*$')
+consumers=$(grep -v '^[[:space:]]*#' consumers | grep -v '^[[:space:]]*$')
+drift=0
+
+for target in $consumers; do
+  for f in $files; do
+    if [ ! -f "$target/sync/$f" ]; then
+      echo "MISSING  $target/sync/$f"
+      drift=$((drift + 1))
+    elif ! cmp -s "$f" "$target/sync/$f"; then
+      echo "DRIFTED  $target/sync/$f"
+      drift=$((drift + 1))
+    fi
+  done
+done
+
+if [ "$drift" -gt 0 ]; then
+  echo ""
+  echo "$drift file(s) differ from canonical."
+  echo "If canonical is right:  tools/install"
+  echo "If the app copy is right: copy it back here first, then tools/install."
+  exit 1
+fi
+
+echo "all consumers match canonical."

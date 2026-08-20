@@ -1,0 +1,4 @@
+.DS_Store
+
+# Local-only setup notes: ties this code to a specific Firebase project.
+SETUP.local.md

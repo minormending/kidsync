@@ -1,0 +1,47 @@
+#!/bin/sh
+# Copy the canonical files into every consumer app (or just the ones named).
+#
+#   tools/install              -> all consumers
+#   tools/install ../tidy-up   -> just that one
+#
+# Consumers vendor rather than link on purpose: they are offline-first apps with
+# no build step, and two of them precache these files in a service worker. What
+# this script removes is not the copying, it is the copying being UNTRACKED.
+
+set -e
+here=$(cd "$(dirname "$0")/.." && pwd)
+cd "$here"
+
+targets="$*"
+if [ -z "$targets" ]; then
+  targets=$(grep -v '^[[:space:]]*#' consumers | grep -v '^[[:space:]]*$')
+fi
+
+files=$(grep -v '^[[:space:]]*#' tools/files | grep -v '^[[:space:]]*$')
+changed=0
+
+for target in $targets; do
+  if [ ! -d "$target" ]; then
+    echo "install: no such directory: $target" >&2
+    exit 1
+  fi
+  mkdir -p "$target/sync"
+  for f in $files; do
+    if ! cmp -s "$f" "$target/sync/$f"; then
+      cp "$f" "$target/sync/$f"
+      echo "  updated  $target/sync/$f"
+      changed=$((changed + 1))
+    fi
+  done
+  # A service worker will keep serving the old copy until its cache name moves.
+  if [ -f "$target/sw.js" ] && [ "$changed" -gt 0 ]; then
+    echo "  NOTE     $target has a service worker — bump its CACHE constant"
+  fi
+done
+
+if [ "$changed" -eq 0 ]; then
+  echo "every consumer already matches canonical."
+else
+  echo ""
+  echo "$changed file(s) updated. Commit them in each app repo."
+fi

@@ -1,0 +1,5 @@
+# Apps that vendor this module. One path per line; blank lines and # ignored.
+# Files land in <path>/sync/.
+../behaviour-garden
+../tidy-up
+../learn-letters
