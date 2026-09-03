@@ -3,8 +3,9 @@
 Live cross-device state sync for static GitHub Pages games. No backend to run,
 no CLI, no deploy step, no credentials that expire.
 
-**This directory is the canonical copy.** Three apps vendor it —
-`behaviour-garden`, `tidy-up`, `learn-letters`, listed in [`consumers`](consumers).
+**This directory is the canonical copy.** Five apps vendor it —
+`behaviour-garden`, `tidy-up`, `learn-letters`, `crest-cards` and
+`crystal-pilot-mobile`, listed in [`consumers`](consumers).
 Edit the files here, run `tools/install`, commit in each app. Never edit an app's
 `sync/` folder directly; `tools/check` exists to catch it when you do.
 
@@ -101,6 +102,15 @@ in a service worker. A submodule would not survive Pages' deploy-from-branch; an
 npm package needs a build step none of them have; and importing from one shared
 origin would put a cross-origin runtime dependency in the middle of apps whose
 whole point is working with no signal.
+
+The fifth is a different shape from the other four and worth knowing about:
+`crystal-pilot-mobile` is ES modules end to end, so it imports `kidsync.js`
+directly and never loads `bridge.js`. It keeps the copy anyway, byte-identical,
+so `tools/check` has nothing to say about it. It also imports lazily, inside a
+`try` — a static import of this file would put the gstatic fetch in the middle
+of its module graph, and offline that takes the whole app down. The bridge does
+that insulating for the other four for free, because there it is a separate
+entry point.
 
 So the copies stay. What changed is that they are now **tracked** rather than
 accidental:
