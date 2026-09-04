@@ -340,6 +340,35 @@ using the bridge — `demo.html` does that.
 | `onStatus(status)` | no-op | `"local"` · `"connecting"` · `"synced"` · `"offline"`. |
 | `merge(local, remote)` | `null` | Combine states. See above. Without it: last write wins. |
 | `debounceMs` | `400` | Coalesces rapid writes. Leave it unless you have a reason. |
+| `codes` | `null` | `{ generate, normalize }` to bring your own room-code format. See below. |
+
+### Bringing your own code format
+
+The default is three words and three digits — `BANJO-COMET-OTTER-472` — chosen
+because a five-year-old reads it aloud and somebody else types it: 128 words with
+no homophones, nothing that differs only by a doubled letter, nothing that
+invites a spelling debate. 128 × 127 × 126 × 1000 is just over two billion
+codes, and that entropy is what makes "anyone who knows the code has access"
+acceptable.
+
+An app where **one person holds both devices** has a different problem. There is
+nobody to read the code to, and five characters you glance at beat three words
+you have to say. So pass your own pair:
+
+```js
+codes: {
+  generate: () => "K7M2P",              // canonical, ready to display
+  normalize: (typed) => "K7M2P" || null // canonical, or null if unsalvageable
+}
+```
+
+Two rules a replacement has to keep. **The entropy argument is yours now** —
+anyone holding a code can read and write that room, so say out loud how many
+codes your format has and decide whether that is the trade you want.
+And **the room key must be at least 16 characters**, because the deployed rules
+say `$roomId.length >= 16` and the key is `${game}-${code}`. A short game name
+with a short code is a permission-denied that looks like a network fault;
+`createRoom` and `joinRoom` now throw with the actual reason instead.
 
 The returned object:
 
